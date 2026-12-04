@@ -555,3 +555,60 @@ async def test_block_hour_learns_burner_starts(
     await hass.async_block_till_done()
     assert hass_storage[f"{DOMAIN}.{mock_entry.entry_id}"]["data"]["cycle"]["n"] == 1
     assert c.view["decision"]["rules"]["cycle"]["n"] == 1
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_block_ends_with_the_long_burner_run(
+    hass: HomeAssistant, mock_entry, mock_open_meteo, freezer, enabled: bool
+) -> None:
+    """Option on: the boiler ends its long run at the hysteresis -> the planner decides afresh (a restart costs a
+    start) and the block may end before the minimum block; restarts into the warm circuit would only cycle."""
+    from custom_components.thermocast.const import CONF_BURNER_ACTIVE, CONF_END_ON_BURNER_OFF, CONF_MIN_BLOCK_H
+
+    freezer.move_to("2026-12-04 10:00:00+00:00")
+    await _setup_states(hass)  # cold: the planner wants heat
+    hass.states.async_set("binary_sensor.burner", "off")
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        options={CONF_BURNER_ACTIVE: "binary_sensor.burner", CONF_END_ON_BURNER_OFF: enabled, CONF_MIN_BLOCK_H: 3},
+    )
+    await _setup_entry(hass, mock_entry)
+    switch = _eid(hass, f"{mock_entry.entry_id}_control_enabled", "switch")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get("input_number.summer_threshold").state == "16.0"
+
+    c = mock_entry.runtime_data
+    orig, seen = c._forecast_and_plan, []
+
+    async def plan(now, running_block=True):
+        result = await orig(now, running_block=running_block)
+        seen.append(running_block)
+        if not running_block:  # without the running block's free continuation the next block is in 3 h
+            result.update(want_heat=False, block_start=now + timedelta(hours=3), block_end=now + timedelta(hours=5))
+        return result
+
+    c._forecast_and_plan = plan
+
+    async def tick(minutes: int) -> None:
+        freezer.tick(timedelta(minutes=minutes))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    await tick(5)
+    hass.states.async_set("binary_sensor.burner", "on")
+    for _ in range(3):
+        await tick(15)
+    assert hass.states.get("input_number.summer_threshold").state == "16.0"  # the run is not over yet
+    hass.states.async_set("binary_sensor.burner", "off")  # 45 min: switch-off hysteresis reached
+    await tick(1)
+
+    events = [e for e in c.events.to_list() if e["type"] == "block_run_end"]
+    if enabled:
+        assert False in seen
+        assert hass.states.get("input_number.summer_threshold").state == "10.0"  # before the 3 h minimum block
+        assert events and events[0]["detail"] == "45 min"
+    else:
+        assert False not in seen and not events
+        assert hass.states.get("input_number.summer_threshold").state == "16.0"

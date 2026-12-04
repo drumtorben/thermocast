@@ -33,6 +33,7 @@ from .const import (
     CONF_COMFORT_TEMP,
     CONF_CONFIDENCE_Z,
     CONF_DHW_ENTITY,
+    CONF_END_ON_BURNER_OFF,
     CONF_FLOW_TEMP_SENSOR,
     CONF_FORGETTING,
     CONF_GAIN_ENTITIES,
@@ -64,6 +65,7 @@ from .const import (
     DEFAULT_BASE_OFFSET,
     DEFAULT_CALIBRATE_SIGMA,
     DEFAULT_CONFIDENCE_Z,
+    DEFAULT_END_ON_BURNER_OFF,
     DEFAULT_FORGETTING,
     DEFAULT_HIGH_OFFSET,
     DEFAULT_MAX_SWITCHES,
@@ -136,6 +138,9 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
             vol.Required(
                 CONF_ANTI_CYCLE_MIN, default=options.get(CONF_ANTI_CYCLE_MIN, DEFAULT_ANTI_CYCLE_MIN)
             ): _number(0, 60, 1, "min"),
+            vol.Required(
+                CONF_END_ON_BURNER_OFF, default=options.get(CONF_END_ON_BURNER_OFF, DEFAULT_END_ON_BURNER_OFF)
+            ): selector.BooleanSelector(),
             vol.Required(
                 CONF_PRECHARGE_H, default=options.get(CONF_PRECHARGE_H, DEFAULT_PRECHARGE_H)
             ): _number(0, 48, 1, "h"),

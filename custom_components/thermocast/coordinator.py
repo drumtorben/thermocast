@@ -30,6 +30,7 @@ from .const import (
     CONF_BASE_TEMP,
     CONF_BT_CONTROL,
     CONF_BT_ENTITY,
+    CONF_BURNER_ACTIVE,
     CONF_BURNER_STARTS,
     CONF_CALIBRATE_SIGMA,
     CONF_COMFORT_BAND,
@@ -38,6 +39,7 @@ from .const import (
     CONF_COMFORT_TEMP,
     CONF_CONFIDENCE_Z,
     CONF_DHW_ENTITY,
+    CONF_END_ON_BURNER_OFF,
     CONF_FLOW_TEMP_SENSOR,
     CONF_FORGETTING,
     CONF_GAIN_ENTITIES,
@@ -64,6 +66,7 @@ from .const import (
     DEFAULT_BASE_OFFSET,
     DEFAULT_CALIBRATE_SIGMA,
     DEFAULT_CONFIDENCE_Z,
+    DEFAULT_END_ON_BURNER_OFF,
     DEFAULT_FORGETTING,
     DEFAULT_HIGH_OFFSET,
     DEFAULT_MIN_BLOCK_H,
@@ -87,6 +90,7 @@ from .core.quality import ForecastLog, RingLog, calibration, measured_by_hour, p
 from .core.rollout import block_lengths_for
 from .core.rules import (
     STALE_DRIFT_K,
+    BurnerRuns,
     binary_value,
     hvac_heating,
     next_on_hours,
@@ -543,6 +547,7 @@ class ThermocastCoordinator(DataUpdateCoordinator[ThermocastData]):
         self.q_on_repaired = False
         # burner starts per block hour (cycling inside a block), learned from the starts counter
         self.cycle = CycleRate()
+        self.burner_runs = BurnerRuns()  # not stored: after a restart the next long run is followed afresh
         self._cyc_heat = HourlyIntegral()  # space-heating share of the house
         self._cyc_dhw = HourlyIntegral()
         self._cyc_hour: datetime | None = None
@@ -826,7 +831,7 @@ class ThermocastCoordinator(DataUpdateCoordinator[ThermocastData]):
         data, options = self.config_entry.data, self.config_entry.options
         ids = {
             data.get(CONF_FLOW_TEMP_SENSOR), data.get(CONF_HEATING_ACTIVE), data.get(CONF_RELEASE_ENTITY),
-            options.get(CONF_DHW_ENTITY), options.get(CONF_BURNER_STARTS),
+            options.get(CONF_DHW_ENTITY), options.get(CONF_BURNER_STARTS), options.get(CONF_BURNER_ACTIVE),
         }
         for z in self.zones.values():
             ids.add(z.cfg.get(CONF_VALVE_ENTITY))
@@ -844,7 +849,26 @@ class ThermocastCoordinator(DataUpdateCoordinator[ThermocastData]):
             self._count_start(event)
             return
         heating, flow = heating_inputs(self.hass, self.config_entry.data, self.config_entry.options)
-        self._feed_heat(dt_util.utcnow(), heating, flow)
+        now = dt_util.utcnow()
+        self._feed_heat(now, heating, flow)
+        self._follow_burner(now)
+
+    def _follow_burner(self, now: datetime) -> None:
+        """Burner off after the block's long run (option): decide right away whether the block ends."""
+        options = self.config_entry.options
+        burner = _is_on(self.hass, options.get(CONF_BURNER_ACTIVE))
+        dhw = _is_on(self.hass, options.get(CONF_DHW_ENTITY))
+        if self.burner_runs.feed(now, burner, dhw) and self._run_ended():
+            self.config_entry.async_create_background_task(
+                self.hass, self.async_request_refresh(), "thermocast_burner_run_end"
+            )
+
+    def _run_ended(self) -> bool:
+        """Option on, a planned block runs and the boiler has ended its long run in it (see ``BurnerRuns``)."""
+        if not self.config_entry.options.get(CONF_END_ON_BURNER_OFF, DEFAULT_END_ON_BURNER_OFF):
+            return False
+        a = self.actuator
+        return self.control_enabled and bool(a.commanded) and not a.forced and self.burner_runs.ended(a.last_change)
 
     def _pump_value(self, heating: bool | None) -> float | None:
         """Pump running (space heating): which hours are block hours for q_on; None = no pump entity."""
@@ -1060,7 +1084,9 @@ class ThermocastCoordinator(DataUpdateCoordinator[ThermocastData]):
             z.acc["window"].append(z.window_seen or zone_airing(hass, z, now))
             z.window_seen = False
 
-        result = await self._forecast_and_plan(now)
+        # the block's long burner run is over: plan as if the block had ended (a restart costs a start)
+        run_done = self._run_ended()
+        result = await self._forecast_and_plan(now, running_block=not run_done)
         failsafe = result.pop("failsafe")
         holding = self._startup_hold(now, failsafe)
         learning = not failsafe and not holding and self._warmstart_hold(now)
@@ -1082,9 +1108,14 @@ class ThermocastCoordinator(DataUpdateCoordinator[ThermocastData]):
             self.events.add(now, "block_trimmed", dedupe=timedelta(hours=1))
         # the planner pauses only briefly: its next block would fall into the minimum pause -> bridge it
         next_on = None if result["want_heat"] else next_on_hours(result["block_start"], now)
+        run_done = run_done and not failsafe and not holding and not learning
+        was_on = bool(self.actuator.commanded)
         release, override = await self.actuator.async_apply(
-            want_heat, self.control_enabled, now, forced=bool(failsafe), next_on_h=next_on
+            want_heat, self.control_enabled, now, forced=bool(failsafe), next_on_h=next_on, run_done=run_done
         )
+        if run_done and was_on and not release and self.burner_runs.done:
+            start, end = self.burner_runs.done
+            self.events.add(now, "block_run_end", detail=f"{round((end - start).total_seconds() / 60)} min")
         if failsafe:
             override = "failsafe"
         elif holding:
@@ -1253,7 +1284,7 @@ class ThermocastCoordinator(DataUpdateCoordinator[ThermocastData]):
                 return False
         return True
 
-    async def _forecast_and_plan(self, now: datetime) -> dict[str, Any]:
+    async def _forecast_and_plan(self, now: datetime, running_block: bool = True) -> dict[str, Any]:
         hass = self.hass
         zones_out: dict[str, ZoneResult] = {}
         fc = self.forecast
@@ -1295,6 +1326,7 @@ class ThermocastCoordinator(DataUpdateCoordinator[ThermocastData]):
         lengths = block_lengths_for(float(self.config_entry.options.get(CONF_MIN_BLOCK_H, DEFAULT_MIN_BLOCK_H)))
         # numpy work off the event loop
         running = self.actuator.commanded if self.control_enabled else self.view_builder.shadow_on
+        running = running and running_block
         result: PlanResult = await self.hass.async_add_executor_job(
             partial(
                 plan, inputs, block_lengths=lengths, z=zval, cost_fn=self.cost_fn(),

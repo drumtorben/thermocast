@@ -217,6 +217,13 @@ für die Wärmepumpe später COP(T_out, Vorlauf), Strompreis, PV-Überschuss.
   Erst ab 72 gelernten Stunden (Prior kann's nicht beurteilen); nicht gespeichert (Neustart = frisch).
   Anlass: Zigbee-Fühler eines Heizkörperraums 12 h auf 19,8 eingefroren → Block bis 01:06, Nachbarraum 21,8 °C;
   nachgespielt (14 Tage Log): erkannt nach 3 h, sonst nur echte Funk-Aussetzer eines anderen Fühlers, keine Fehlalarme.
+- **Block endet mit Brenner-Aus** (Option `end_block_on_burner_off`, braucht `burner_active_entity`; `BurnerRuns` in
+  `core/rules.py`, per State-Change): endet ein Heizlauf ≥ 30 min (`RUN_DONE_MIN`, ohne WW) im laufenden Block, plant
+  der Coordinator mit `running=False` (Neustart kostet einen Start) und der Aktor darf vor dem Mindestblock aus
+  (`apply_rules(run_done=True)`; Budget und Überbrücken gelten weiter), Ereignis `block_run_end`. Der nächste
+  Brennerstart setzt es zurück; nicht gespeichert, nur live (Rollout/Schatten-Aktor kennen es nicht).
+  Anlass: 08.11.–04.12. erster Lauf je Block Median 60–76 min, Folgeläufe ~15 min nach 11–18 min Pause (der Kreis ist
+  noch warm, die Taktsperre griff nicht); nach ≥ 40 min Pause wieder 60–100 min.
 - **Warmstart-Halten:** Zone mit Modell auf dem Prior (neu/zurückgesetzt) → bis der Warmstart nach dem Setup fertig
   ist (≤ 10 min), hält der Aktor den gespeicherten Zustand (Override `warmstart`). Anlass: Flächen geändert →
   Reset → Prior-Plan schaltete den Kessel ein, 3 s bevor der Warmstart fertig war (dann 1 h Mindestblock).

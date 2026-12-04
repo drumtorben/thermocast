@@ -8,6 +8,7 @@ from . import core_helpers  # noqa: F401  (sets sys.path for `core`)
 from datetime import UTC, datetime, timedelta
 
 from core.rules import (
+    BurnerRuns,
     Rules,
     apply_rules,
     binary_value,
@@ -113,3 +114,39 @@ def test_silent_drift_sums_the_expected_change_while_the_sensor_is_silent():
     assert math.isclose(silent_drift(0.6, -0.1, hour, hour - timedelta(hours=3)), 0.5)  # signed: cooling counts against
     assert silent_drift(0.6, 0.35, hour, hour + timedelta(minutes=61)) == 0.0  # reported after the hour
     assert silent_drift(0.6, 0.35, hour, None) == 0.0  # nothing known: not frozen
+
+
+def test_run_end_skips_the_minimum_block():
+    # the boiler ended its long run at its hysteresis: the block delivered its charge, the minimum block is moot
+    assert apply_rules(False, True, 1.0, 0, R, run_done=True) == (False, None)
+    assert apply_rules(False, True, 1.0, 4, R, run_done=True) == (True, "budget")
+    assert apply_rules(False, True, 1.0, 0, R, next_on_h=1.0, run_done=True) == (True, "bridge")
+
+
+T0 = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
+
+
+def test_burner_runs_detect_a_long_heating_run_ending():
+    runs = BurnerRuns()
+    assert not runs.feed(T0, True, False)
+    assert not runs.ended(T0 - timedelta(minutes=5))  # still burning
+    assert runs.feed(T0 + timedelta(minutes=64), False, False)  # off at the hysteresis after 64 min
+    assert runs.ended(T0 - timedelta(minutes=5))
+    assert not runs.ended(T0 + timedelta(minutes=10))  # the run began before this block
+    assert runs.ended(None)  # block start unknown (already on at a restart)
+    # the follow-up start clears it; its short run does not count
+    assert not runs.feed(T0 + timedelta(minutes=80), True, False)
+    assert not runs.ended(T0 - timedelta(minutes=5))
+    assert not runs.feed(T0 + timedelta(minutes=95), False, False)
+    assert not runs.ended(T0 - timedelta(minutes=5))
+
+
+def test_burner_runs_ignore_hot_water_and_unknown():
+    runs = BurnerRuns()
+    runs.feed(T0, True, False)
+    runs.feed(T0 + timedelta(minutes=20), True, True)  # a DHW charge inside the run
+    assert not runs.feed(T0 + timedelta(minutes=60), False, False)
+    runs.feed(T0 + timedelta(minutes=70), True, None)
+    assert not runs.feed(T0 + timedelta(minutes=110), None, None)  # unknown burner state: no decision
+    assert runs.feed(T0 + timedelta(minutes=111), False, False)  # the run is still followed
+    assert not runs.feed(T0 + timedelta(minutes=112), False, False)  # repeated off: no new end

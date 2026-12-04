@@ -137,6 +137,11 @@ Untergrenze), mit **Ruhezeiten** (fest und/oder `schedule`-Helfer) ohne Stellger
   Räume Wärme nehmen. Thermocast lernt die Starts je Blockstunde aus dem Zähler – je Anteil der Thermostat-Räume mit
   geschlossenem Ventil – und rechnet sie in den Plan ein (solange nichts gelernt ist: ein Start je Taktsperre, wenn
   alle Thermostat-Räume zu sind). Die Regel-Karte im Panel zeigt die gelernte Rate.
+- **Block endet, wenn der Brenner ausgeht** (Option, mit Sensor *Brenner an*): Der erste Lauf eines Blocks startet
+  mit kaltem Kreis und läuft lange; endet er an der Ausschalthysterese des Kessels, laufen alle Neustarts in den noch
+  warmen Kreis nur Minuten. Endet ein Heizlauf von ≥ 30 min (ohne Warmwasser), plant Thermocast neu, als wäre der
+  Block vorbei – ein Neustart kostet dann einen Start – und darf den Block vor dem Mindestblock beenden. Braucht das
+  Haus innerhalb der Mindestpause wieder Wärme, wird überbrückt und der Kessel taktet weiter (kalte Tage).
 - **Mindestblock** begrenzt nur, wann ein laufender Block frühestens enden darf; geplant werden Blöcke ab 2 h.
 - **Heizkurve prüfen:** Ein Block heizt nur, wenn der Regler genug Vorlauf verlangt. Mit einer witterungsgeführten
   Kurve liegt der Soll-Vorlauf an milden Tagen oft kaum über der Raumtemperatur – dann zündet der Brenner im Block

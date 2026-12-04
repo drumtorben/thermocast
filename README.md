@@ -145,6 +145,11 @@ manual changes.
   rooms take heat. Thermocast learns the starts per block hour from the counter – per share of thermostat rooms with
   their valve shut – and prices them in the plan (before anything is learned: one start per anti-cycling lock with
   all thermostat rooms shut). The panel's rules card shows the learned rate.
+- **End the block when the burner stops** (option, needs the burner sensor): the first run of a block starts with a
+  cool circuit and runs long; once it ends at the boiler's switch-off hysteresis, every restart into the still warm
+  circuit runs only minutes. When a heating run of ≥ 30 min (no hot water in it) ends, Thermocast plans afresh as if
+  the block were over – a restart then costs a start – and may end the block before the minimum block. If the house
+  needs heat again within the minimum pause, the block is bridged and the boiler keeps cycling (cold days).
 - **Minimum block** only limits how early a running block may end; blocks are planned from 2 h.
 - **Check the heating curve:** a block only heats if the controller asks for enough flow temperature. With a
   weather-compensated curve the target flow on mild days is often barely above room temperature – then the burner

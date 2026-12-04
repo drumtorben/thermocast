@@ -14,15 +14,23 @@ class Rules:
 
 
 def apply_rules(
-    want: bool, current: bool, elapsed_h: float, switches_today: int, rules: Rules, next_on_h: float | None = None
+    want: bool,
+    current: bool,
+    elapsed_h: float,
+    switches_today: int,
+    rules: Rules,
+    next_on_h: float | None = None,
+    run_done: bool = False,
 ) -> tuple[bool, str | None]:
     """Turning ON is always allowed except during the minimum pause (anti short-cycling);
     turning OFF needs the minimum block and budget left (fail-safe direction = heating allowed).
 
     ``next_on_h``: hours until the planner's next block. If it starts before the minimum pause would be over,
-    the block is bridged instead of ended – the pause would only delay that block and cost a start."""
+    the block is bridged instead of ended – the pause would only delay that block and cost a start.
+    ``run_done``: the boiler ended the block's long burner run at its hysteresis – the block has delivered its
+    charge, so it may end before the minimum block (whose purpose is one long run per start)."""
     if current and not want:
-        if elapsed_h < rules.min_block_h:
+        if elapsed_h < rules.min_block_h and not run_done:
             return True, "min_block"
         if switches_today >= rules.max_switches:
             return True, "budget"
@@ -60,6 +68,49 @@ def trim_tail_restart(
         return False
     restart = last_start + lock
     return now < restart <= now + tick and block_end - restart < TAIL_MIN
+
+
+RUN_DONE_MIN = timedelta(minutes=30)  # a heating run at least this long started with a cool circuit (a full charge)
+
+
+class BurnerRuns:
+    """Follows the burner by state change: did the block's long heating run end?
+
+    With a boiler whose minimum output exceeds what the house takes, the first run of a block is long (the circuit
+    is cool) and ends at the boiler's switch-off hysteresis; every restart after it runs only minutes, because the
+    circuit is still warm. Runs with a hot-water charge in them do not count."""
+
+    def __init__(self, min_run: timedelta = RUN_DONE_MIN) -> None:
+        self.min_run = min_run
+        self.on_since: datetime | None = None  # burner on since (None = off or unknown)
+        self.dhw = False  # the running run had a hot-water charge in it
+        self.done: tuple[datetime, datetime] | None = None  # (start, end) of the last long heating run
+
+    def feed(self, now: datetime, burner: bool | None, dhw: bool | None) -> bool:
+        """New burner / hot-water state; True when a long heating run has just ended."""
+        if burner is None:
+            return False
+        if burner:
+            if self.on_since is None:
+                self.on_since, self.dhw, self.done = now, bool(dhw), None
+            elif dhw:
+                self.dhw = True
+            return False
+        if self.on_since is None:
+            return False
+        start, self.on_since = self.on_since, None
+        if self.dhw or dhw or now - start < self.min_run:
+            return False
+        self.done = (start, now)
+        return True
+
+    def ended(self, block_since: datetime | None) -> bool:
+        """The burner is off after a long heating run that started in the block switched on at ``block_since``
+        (None: the block's start is unknown, e.g. it was already on at a restart – any run counts)."""
+        return (
+            self.on_since is None and self.done is not None
+            and (block_since is None or self.done[0] >= block_since)
+        )
 
 
 WINDOW_RECOVERY = timedelta(hours=1)  # airing cools the air, not the walls: the air is back within ~45 min
