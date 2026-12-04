@@ -259,7 +259,7 @@ Attr. Parameter + Sonnenantwort je Fläche).
 
 ---
 
-## 4. Status (v0.11.0)
+## 4. Status (v0.12.0)
 
 - ✅ Kern getestet auf synthetischen Daten: 1-Schritt-MAE ≈ 0,03 K/h, 24-h-Prognose-MAE ≈ 0,1 K,
   Ostfenster und Süddach werden getrennt gelernt, Planer heizt bei −5 °C, nicht bei 18 °C.
@@ -386,6 +386,8 @@ Attr. Parameter + Sonnenantwort je Fläche).
   Anlass: Hysterese 10 K (FBH ≤ 45 °C gewünscht, Vorlauf lag bei 49–55) → ~26 Starts/Tag ab 22.11., Nachtblock
   7,5 h mit 14 Starts. Befund: der Planer hatte das schon ~richtig eingepreist (gelernt 1,31 ≈ 1,33) – der Hebel ist das
   Starts-Gewicht (seit 12.10. auf 0, am 25.11. auf 20 gestellt).
+  v0.12.0: Option „Block endet mit Brenner-Aus“ (s. Aktor-Regeln): nach dem langen ersten Lauf (≥ 30 min) plant der
+  Planer neu ohne Gratis-Fortsetzung, Block darf vor dem Mindestblock enden; Überbrücken fängt kalte Tage ab.
 - Bekannte Schwächen:
   - Prognose nutzt aktuelle Nachbartemperaturen als konstant über den Horizont (Gewinne: Tagesprofil, s. o.).
   - Ein Gerät, das kühlt (z. B. Klimagerät im Sommer), meldet als Leistungssensor positive Watt – Gewinne sind ≥ 0;
