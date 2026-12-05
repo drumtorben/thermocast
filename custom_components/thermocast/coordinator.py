@@ -548,6 +548,7 @@ class ThermocastCoordinator(DataUpdateCoordinator[ThermocastData]):
         # burner starts per block hour (cycling inside a block), learned from the starts counter
         self.cycle = CycleRate()
         self.burner_runs = BurnerRuns()  # not stored: after a restart the next long run is followed afresh
+        self._run_noted: tuple[datetime, datetime] | None = None  # heating run end already logged as an event
         self._cyc_heat = HourlyIntegral()  # space-heating share of the house
         self._cyc_dhw = HourlyIntegral()
         self._cyc_hour: datetime | None = None
@@ -1113,9 +1114,12 @@ class ThermocastCoordinator(DataUpdateCoordinator[ThermocastData]):
         release, override = await self.actuator.async_apply(
             want_heat, self.control_enabled, now, forced=bool(failsafe), next_on_h=next_on, run_done=run_done
         )
-        if run_done and was_on and not release and self.burner_runs.done:
-            start, end = self.burner_runs.done
-            self.events.add(now, "block_run_end", detail=f"{round((end - start).total_seconds() / 60)} min")
+        last = self.burner_runs.last
+        if run_done and was_on and last and last != self._run_noted:
+            # once per heating run end: the block ended with it, or the planner keeps heating (visible either way)
+            self._run_noted = last
+            kind = "block_run_continue" if release else "block_run_end"
+            self.events.add(now, kind, detail=f"{round((last[1] - last[0]).total_seconds() / 60)} min")
         if failsafe:
             override = "failsafe"
         elif holding:

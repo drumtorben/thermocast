@@ -134,11 +134,45 @@ def test_burner_runs_detect_a_long_heating_run_ending():
     assert runs.ended(T0 - timedelta(minutes=5))
     assert not runs.ended(T0 + timedelta(minutes=10))  # the run began before this block
     assert runs.ended(None)  # block start unknown (already on at a restart)
-    # the follow-up start clears it; its short run does not count
+    # while the follow-up run burns, the block is not over; its end is a decision point again
     assert not runs.feed(T0 + timedelta(minutes=80), True, False)
     assert not runs.ended(T0 - timedelta(minutes=5))
-    assert not runs.feed(T0 + timedelta(minutes=95), False, False)
+    assert runs.feed(T0 + timedelta(minutes=95), False, False)
+    assert runs.ended(T0 - timedelta(minutes=5))
+
+
+def test_burner_runs_after_long_run_every_end_counts():
+    """With a small off-hysteresis the long run is followed by a chain of short runs (6 min every 45 min after the
+    anti-cycling lock): each restart is a start, so each run end is a decision point – the long run stays."""
+    since = T0 - timedelta(minutes=5)
+    runs = BurnerRuns()
+    runs.feed(T0, True, False)
+    assert runs.feed(T0 + timedelta(minutes=64), False, False)
+    long_run = (T0, T0 + timedelta(minutes=64))
+    assert runs.last == long_run
+    runs.feed(T0 + timedelta(minutes=109), True, False)
+    assert runs.feed(T0 + timedelta(minutes=115), False, False)  # 6 min
+    assert runs.done == long_run and runs.last == (T0 + timedelta(minutes=109), T0 + timedelta(minutes=115))
+    assert runs.ended(since)
+    # a hot-water charge is no heating run: no decision, the last heating run stays
+    runs.feed(T0 + timedelta(minutes=130), True, True)
+    assert not runs.feed(T0 + timedelta(minutes=150), False, False)
+    assert runs.last == (T0 + timedelta(minutes=109), T0 + timedelta(minutes=115))
+
+
+def test_burner_runs_short_run_before_long_does_not_count():
+    """A short warm-up run right after the release is no charge: ending the block there would cost a restart."""
+    runs = BurnerRuns()
+    runs.feed(T0, True, False)
+    assert not runs.feed(T0 + timedelta(minutes=6), False, False)
     assert not runs.ended(T0 - timedelta(minutes=5))
+    # the previous block's long run does not count for a new block's short runs
+    runs.feed(T0 + timedelta(minutes=20), True, False)
+    runs.feed(T0 + timedelta(minutes=80), False, False)
+    new_block = T0 + timedelta(minutes=200)
+    runs.feed(new_block + timedelta(minutes=1), True, False)
+    runs.feed(new_block + timedelta(minutes=7), False, False)
+    assert not runs.ended(new_block)
 
 
 def test_burner_runs_ignore_hot_water_and_unknown():

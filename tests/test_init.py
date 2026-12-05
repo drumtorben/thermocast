@@ -557,15 +557,19 @@ async def test_block_hour_learns_burner_starts(
     assert c.view["decision"]["rules"]["cycle"]["n"] == 1
 
 
-@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("mode", ["end", "continue", "off"])
 async def test_block_ends_with_the_long_burner_run(
-    hass: HomeAssistant, mock_entry, mock_open_meteo, freezer, enabled: bool
+    hass: HomeAssistant, mock_entry, mock_open_meteo, freezer, mode: str
 ) -> None:
     """Option on: the boiler ends its long run at the hysteresis -> the planner decides afresh (a restart costs a
-    start) and the block may end before the minimum block; restarts into the warm circuit would only cycle."""
+    start) and the block may end before the minimum block; restarts into the warm circuit would only cycle.
+    Planner still wants heat: the block goes on and the run is logged once as ``block_run_continue``."""
     from custom_components.thermocast.const import CONF_BURNER_ACTIVE, CONF_END_ON_BURNER_OFF, CONF_MIN_BLOCK_H
 
+    enabled = mode != "off"
+
     freezer.move_to("2026-12-04 10:00:00+00:00")
+    mock_open_meteo(-5.0)  # the payload follows the (frozen) clock – otherwise a forecast gap forces the release
     await _setup_states(hass)  # cold: the planner wants heat
     hass.states.async_set("binary_sensor.burner", "off")
     mock_entry.add_to_hass(hass)
@@ -580,12 +584,13 @@ async def test_block_ends_with_the_long_burner_run(
     assert hass.states.get("input_number.summer_threshold").state == "16.0"
 
     c = mock_entry.runtime_data
+    assert not c.actuator.forced  # a planned block, not the fail-safe
     orig, seen = c._forecast_and_plan, []
 
     async def plan(now, running_block=True):
         result = await orig(now, running_block=running_block)
         seen.append(running_block)
-        if not running_block:  # without the running block's free continuation the next block is in 3 h
+        if not running_block and mode == "end":  # without the running block's free continuation the next block is in 3 h
             result.update(want_heat=False, block_start=now + timedelta(hours=3), block_end=now + timedelta(hours=5))
         return result
 
@@ -603,12 +608,29 @@ async def test_block_ends_with_the_long_burner_run(
     assert hass.states.get("input_number.summer_threshold").state == "16.0"  # the run is not over yet
     hass.states.async_set("binary_sensor.burner", "off")  # 45 min: switch-off hysteresis reached
     await tick(1)
+    await tick(15)  # a further update before the next burner start: no second event
 
     events = [e for e in c.events.to_list() if e["type"] == "block_run_end"]
-    if enabled:
+    kept = [e for e in c.events.to_list() if e["type"] == "block_run_continue"]
+    if mode == "continue":
+        assert False in seen and not events
+        assert hass.states.get("input_number.summer_threshold").state == "16.0"
+        assert len(kept) == 1 and kept[0]["detail"] == "45 min"
+        # after the long run every restart is a decision point: a 6-min run in the warm circuit
+        seen.clear()
+        hass.states.async_set("binary_sensor.burner", "on")
+        await tick(6)
+        assert False not in seen  # burning: the block runs
+        hass.states.async_set("binary_sensor.burner", "off")
+        await tick(1)
+        await tick(15)
+        assert False in seen
+        kept = [e for e in c.events.to_list() if e["type"] == "block_run_continue"]
+        assert [e["detail"] for e in kept] == ["45 min", "6 min"]
+    elif enabled:
         assert False in seen
         assert hass.states.get("input_number.summer_threshold").state == "10.0"  # before the 3 h minimum block
         assert events and events[0]["detail"] == "45 min"
     else:
-        assert False not in seen and not events
+        assert False not in seen and not events and not kept
         assert hass.states.get("input_number.summer_threshold").state == "16.0"

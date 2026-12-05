@@ -140,7 +140,9 @@ Untergrenze), mit **Ruhezeiten** (fest und/oder `schedule`-Helfer) ohne Stellger
 - **Block endet, wenn der Brenner ausgeht** (Option, mit Sensor *Brenner an*): Der erste Lauf eines Blocks startet
   mit kaltem Kreis und läuft lange; endet er an der Ausschalthysterese des Kessels, laufen alle Neustarts in den noch
   warmen Kreis nur Minuten. Endet ein Heizlauf von ≥ 30 min (ohne Warmwasser), plant Thermocast neu, als wäre der
-  Block vorbei – ein Neustart kostet dann einen Start – und darf den Block vor dem Mindestblock beenden. Braucht das
+  Block vorbei – ein Neustart kostet dann einen Start – und darf den Block vor dem Mindestblock beenden. Nach diesem
+  langen Lauf zählt auch jedes weitere Heizlauf-Ende, egal wie kurz (ein kurzer Anlauf davor nicht); das Panel nennt
+  jedes, auch wenn der Planer weiterheizt. Braucht das
   Haus innerhalb der Mindestpause wieder Wärme, wird überbrückt und der Kessel taktet weiter (kalte Tage).
 - **Mindestblock** begrenzt nur, wann ein laufender Block frühestens enden darf; geplant werden Blöcke ab 2 h.
 - **Heizkurve prüfen:** Ein Block heizt nur, wenn der Regler genug Vorlauf verlangt. Mit einer witterungsgeführten
