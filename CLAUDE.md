@@ -220,10 +220,14 @@ für die Wärmepumpe später COP(T_out, Vorlauf), Strompreis, PV-Überschuss.
 - **Block endet mit Brenner-Aus** (Option `end_block_on_burner_off`, braucht `burner_active_entity`; `BurnerRuns` in
   `core/rules.py`, per State-Change): endet ein Heizlauf ≥ 30 min (`RUN_DONE_MIN`, ohne WW) im laufenden Block, plant
   der Coordinator mit `running=False` (Neustart kostet einen Start) und der Aktor darf vor dem Mindestblock aus
-  (`apply_rules(run_done=True)`; Budget und Überbrücken gelten weiter), Ereignis `block_run_end`. Der nächste
-  Brennerstart setzt es zurück; nicht gespeichert, nur live (Rollout/Schatten-Aktor kennen es nicht).
+  (`apply_rules(run_done=True)`; Budget und Überbrücken gelten weiter). Nach dem langen Lauf ist **jedes** weitere
+  Heizlauf-Ende (beliebig kurz, ohne WW) ein Entscheidungspunkt, auch die Updates in der Pause – Weiterheizen heißt
+  ohnehin Neustart; ein kurzer Anlauf *vor* dem langen Lauf zählt nicht (sonst Blockende nach 6 min + Neustart).
+  Ereignis je Heizlauf-Ende (Länge dieses Laufs): `block_run_end`, heizt der Planer weiter `block_run_continue`
+  (sonst sah man nicht, ob die Option griff). Nicht gespeichert, nur live (Rollout/Schatten-Aktor kennen es nicht).
   Anlass: 08.11.–04.12. erster Lauf je Block Median 60–76 min, Folgeläufe ~15 min nach 11–18 min Pause (der Kreis ist
-  noch warm, die Taktsperre griff nicht); nach ≥ 40 min Pause wieder 60–100 min.
+  noch warm, die Taktsperre griff nicht); nach ≥ 40 min Pause wieder 60–100 min. Ab Ausschalthysterese 5 K (04.12.)
+  nach dem langen Lauf Ketten von 2–26-min-Läufen (05.12. abends 6 min alle 45 min = Taktsperre), die vorher nie zählten.
 - **Warmstart-Halten:** Zone mit Modell auf dem Prior (neu/zurückgesetzt) → bis der Warmstart nach dem Setup fertig
   ist (≤ 10 min), hält der Aktor den gespeicherten Zustand (Override `warmstart`). Anlass: Flächen geändert →
   Reset → Prior-Plan schaltete den Kessel ein, 3 s bevor der Warmstart fertig war (dann 1 h Mindestblock).
@@ -259,7 +263,7 @@ Attr. Parameter + Sonnenantwort je Fläche).
 
 ---
 
-## 4. Status (v0.12.0)
+## 4. Status (v0.12.1)
 
 - ✅ Kern getestet auf synthetischen Daten: 1-Schritt-MAE ≈ 0,03 K/h, 24-h-Prognose-MAE ≈ 0,1 K,
   Ostfenster und Süddach werden getrennt gelernt, Planer heizt bei −5 °C, nicht bei 18 °C.
@@ -388,6 +392,8 @@ Attr. Parameter + Sonnenantwort je Fläche).
   Starts-Gewicht (seit 12.10. auf 0, am 25.11. auf 20 gestellt).
   v0.12.0: Option „Block endet mit Brenner-Aus“ (s. Aktor-Regeln): nach dem langen ersten Lauf (≥ 30 min) plant der
   Planer neu ohne Gratis-Fortsetzung, Block darf vor dem Mindestblock enden; Überbrücken fängt kalte Tage ab.
+  v0.12.1: danach zählt jedes Heizlauf-Ende (Hysterese 5 K: 6-min-Läufe alle 45 min zählten nie), Ereignis
+  `block_run_continue`, wenn der Planer weiterheizt (vorher keine Spur, ob die Option griff).
 - Bekannte Schwächen:
   - Prognose nutzt aktuelle Nachbartemperaturen als konstant über den Horizont (Gewinne: Tagesprofil, s. o.).
   - Ein Gerät, das kühlt (z. B. Klimagerät im Sommer), meldet als Leistungssensor positive Watt – Gewinne sind ≥ 0;
