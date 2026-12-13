@@ -240,27 +240,11 @@ Mindestpause und Tagesbudget anwenden, Zustand fortschreiben. Im Beobachtungsmod
 die Regeln virtuell mit. Die Vergangenheit kommt aus dem Recorder; ohne Recorder bleibt sie leer.
 Das Panel ist reine Ansicht und läuft getrennt vom Regelpfad – ein Fehler dort ändert nie die Freigabe.
 
-### ApexCharts-Karte (Prognose vs. Komfort)
+### Eigene Dashboards
 
-```yaml
-type: custom:apexcharts-card
-graph_span: 24h
-span: {start: hour}
-header: {show: true, title: Schlafzimmer – Prognose ohne Heizen}
-series:
-  - entity: sensor.schlafzimmer_prognose_minimum
-    name: Erwartet
-    data_generator: |
-      return entity.attributes.forecast.map(p => [new Date(p.time).getTime(), p.mean]);
-  - entity: sensor.schlafzimmer_prognose_minimum
-    name: Untere Grenze
-    data_generator: |
-      return entity.attributes.forecast.map(p => [new Date(p.time).getTime(), p.lower]);
-  - entity: sensor.schlafzimmer_prognose_minimum
-    name: Komfort
-    data_generator: |
-      return entity.attributes.forecast.map(p => [new Date(p.time).getTime(), p.comfort_low]);
-```
+Das Panel zeigt Prognose, Komfortband und Plan bereits vollständig. Wer die Prognose trotzdem in einem eigenen
+Dashboard braucht: `sensor.<zone>_prognose_minimum` trägt im Attribut `forecast` die nächsten 24 h als Liste
+`[{time, mean, lower, comfort_low}]` – lesbar mit jeder Karte bzw. jedem Template, das Attribute auswerten kann.
 
 ## Sicherheit
 

@@ -267,7 +267,7 @@ House: `switch` Steuerung aktiv, `binary_sensor` Heizfreigabe (Planerwunsch),
 `sensor` Nächster Heizblock (Timestamp, Attr. Ende/Prognose-Alter/Fail-safe-Grund),
 Urlaub: `datetime` Abreise/Rückkehr, `number` Untergrenze/Vorlauf, `binary_sensor` Urlaub (Attr. `phase`).
 Zone (Subentry-Device): `sensor` Prognose-Minimum (Attr. `forecast`: [{time, mean, lower,
-comfort_low}] für ApexCharts), `binary_sensor` Heizbedarf, `sensor` Modellfehler (Diagnose,
+comfort_low}] für eigene Dashboard-Karten), `binary_sensor` Heizbedarf, `sensor` Modellfehler (Diagnose,
 Attr. Parameter + Sonnenantwort je Fläche).
 
 ---
