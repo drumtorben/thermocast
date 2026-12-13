@@ -228,6 +228,15 @@ für die Wärmepumpe später COP(T_out, Vorlauf), Strompreis, PV-Überschuss.
   Anlass: 08.11.–04.12. erster Lauf je Block Median 60–76 min, Folgeläufe ~15 min nach 11–18 min Pause (der Kreis ist
   noch warm, die Taktsperre griff nicht); nach ≥ 40 min Pause wieder 60–100 min. Ab Ausschalthysterese 5 K (04.12.)
   nach dem langen Lauf Ketten von 2–26-min-Läufen (05.12. abends 6 min alle 45 min = Taktsperre), die vorher nie zählten.
+- **Halte-Phase: Heizkörper nehmen Wärme ab** (Option `soak_radiators`, v0.13.0, braucht `burner_active_entity`, unabhängig
+  von `end_block_on_burner_off`): hatte der laufende Block seinen langen Lauf (`BurnerRuns.charged(last_change)`, auch
+  während der nächste Lauf brennt; kein Fail-safe/erzwungenes AN), setzt der BT-Aktor das Ladeziel auf
+  `zone_charge_target(soak=True)` = Obergrenze in der Komfortzeit oder innerhalb `precharge_h` davor – ohne „nur bei
+  Bedarf“ und ohne „nicht kurz vor Komfortende“; Ruhezeit, Fenster, Handeingriff, Budget unverändert. Panel-Notiz
+  (`bt[zone].soak`). Planer/Rollout kennen es nicht (rechnen mit dem alten Deckel; die gelernte Taktrate sieht die
+  offeneren Räume). Anlass: 06.–13.12. 16–30 Starts/Tag, Blöcke = langer Lauf + Ketten von 14–28-min-Läufen ~1/h; gelernt
+  0,62 Starts/Blockstunde mit allen Heizkörpern offen vs. 1,51 alle zu. Kessel-Hebel ausgeschlossen (FBH ≤ 45 °C, Taktsperre
+  ≤ 45 min, Warmwasser bleibt).
 - **Warmstart-Halten:** Zone mit Modell auf dem Prior (neu/zurückgesetzt) → bis der Warmstart nach dem Setup fertig
   ist (≤ 10 min), hält der Aktor den gespeicherten Zustand (Override `warmstart`). Anlass: Flächen geändert →
   Reset → Prior-Plan schaltete den Kessel ein, 3 s bevor der Warmstart fertig war (dann 1 h Mindestblock).
@@ -263,7 +272,7 @@ Attr. Parameter + Sonnenantwort je Fläche).
 
 ---
 
-## 4. Status (v0.12.1)
+## 4. Status (v0.13.0)
 
 - ✅ Kern getestet auf synthetischen Daten: 1-Schritt-MAE ≈ 0,03 K/h, 24-h-Prognose-MAE ≈ 0,1 K,
   Ostfenster und Süddach werden getrennt gelernt, Planer heizt bei −5 °C, nicht bei 18 °C.
@@ -394,6 +403,8 @@ Attr. Parameter + Sonnenantwort je Fläche).
   Planer neu ohne Gratis-Fortsetzung, Block darf vor dem Mindestblock enden; Überbrücken fängt kalte Tage ab.
   v0.12.1: danach zählt jedes Heizlauf-Ende (Hysterese 5 K: 6-min-Läufe alle 45 min zählten nie), Ereignis
   `block_run_continue`, wenn der Planer weiterheizt (vorher keine Spur, ob die Option griff).
+  v0.13.0: Option „Heizkörper-Räume nehmen nach dem langen Lauf Wärme ab“ (`soak_radiators`, s. Aktor-Regeln) – BT-Räume
+  in der Halte-Phase eines Blocks auf die Obergrenze, damit der Kessel länger läuft statt in geschlossene Kreise zu takten.
 - Bekannte Schwächen:
   - Prognose nutzt aktuelle Nachbartemperaturen als konstant über den Horizont (Gewinne: Tagesprofil, s. o.).
   - Ein Gerät, das kühlt (z. B. Klimagerät im Sommer), meldet als Leistungssensor positive Watt – Gewinne sind ≥ 0;
