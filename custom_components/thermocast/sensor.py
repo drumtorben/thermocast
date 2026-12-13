@@ -98,7 +98,7 @@ class ForecastMinSensor(ZoneEntity, SensorEntity):
         return {
             "current_temperature": z.temp,
             "heat_demand": z.demand,
-            # list for ApexCharts data_generator
+            # hourly forecast as a list, for custom dashboard cards
             "forecast": [
                 {"time": t.isoformat(), "mean": m, "lower": lo, "comfort_low": c}
                 for t, m, lo, c in zip(z.times, z.mean, z.lower, z.comfort_low)
