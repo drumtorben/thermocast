@@ -184,3 +184,19 @@ def test_burner_runs_ignore_hot_water_and_unknown():
     assert not runs.feed(T0 + timedelta(minutes=110), None, None)  # unknown burner state: no decision
     assert runs.feed(T0 + timedelta(minutes=111), False, False)  # the run is still followed
     assert not runs.feed(T0 + timedelta(minutes=112), False, False)  # repeated off: no new end
+
+
+def test_burner_runs_charged():
+    """The holding phase of a block: it had its long run, whether the burner burns right now or not."""
+    since = T0 - timedelta(minutes=5)
+    runs = BurnerRuns()
+    assert not runs.charged(since)
+    runs.feed(T0, True, False)
+    runs.feed(T0 + timedelta(minutes=6), False, False)  # a short warm-up run is no charge
+    assert not runs.charged(since)
+    runs.feed(T0 + timedelta(minutes=20), True, False)
+    runs.feed(T0 + timedelta(minutes=84), False, False)  # 64 min
+    assert runs.charged(since) and runs.charged(None)
+    runs.feed(T0 + timedelta(minutes=130), True, False)  # the next short run burns: still the holding phase
+    assert runs.charged(since)
+    assert not runs.charged(T0 + timedelta(minutes=120))  # a later block has not had its long run yet

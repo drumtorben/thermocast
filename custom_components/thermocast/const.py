@@ -41,6 +41,8 @@ CONF_ANTI_CYCLE_MIN = "anti_cycle_minutes"  # boiler anti-cycling lock; 0 = don'
 DEFAULT_ANTI_CYCLE_MIN = 0
 CONF_END_ON_BURNER_OFF = "end_block_on_burner_off"  # a block ends when the boiler ends its long run (hysteresis)
 DEFAULT_END_ON_BURNER_OFF = False
+CONF_SOAK_RADIATORS = "soak_radiators"  # holding phase of a block: thermostat rooms take heat up to their upper bound
+DEFAULT_SOAK_RADIATORS = False
 CONF_PRECHARGE_H = "precharge_hours"  # outside comfort time a block charges a BT zone only if comfort starts
 DEFAULT_PRECHARGE_H = 12  # within this many hours (0 = only in comfort time)
 CHARGE_MIN_COMFORT_H = 3  # … and only if there is comfort this many hours ahead or later (not near its end)

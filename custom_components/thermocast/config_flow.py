@@ -56,6 +56,7 @@ from .const import (
     CONF_RELEASE_ENTITY,
     CONF_RELEASE_OFF,
     CONF_RELEASE_ON,
+    CONF_SOAK_RADIATORS,
     CONF_STARTS_WEIGHT,
     CONF_SURFACES,
     CONF_TEMP_SENSORS,
@@ -72,6 +73,7 @@ from .const import (
     DEFAULT_MIN_BLOCK_H,
     DEFAULT_MIN_PAUSE_H,
     DEFAULT_PRECHARGE_H,
+    DEFAULT_SOAK_RADIATORS,
     DEFAULT_STARTS_WEIGHT,
     DOMAIN,
     HEAT_TYPES,
@@ -140,6 +142,9 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
             ): _number(0, 60, 1, "min"),
             vol.Required(
                 CONF_END_ON_BURNER_OFF, default=options.get(CONF_END_ON_BURNER_OFF, DEFAULT_END_ON_BURNER_OFF)
+            ): selector.BooleanSelector(),
+            vol.Required(
+                CONF_SOAK_RADIATORS, default=options.get(CONF_SOAK_RADIATORS, DEFAULT_SOAK_RADIATORS)
             ): selector.BooleanSelector(),
             vol.Required(
                 CONF_PRECHARGE_H, default=options.get(CONF_PRECHARGE_H, DEFAULT_PRECHARGE_H)

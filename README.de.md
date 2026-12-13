@@ -144,6 +144,10 @@ Untergrenze), mit **Ruhezeiten** (fest und/oder `schedule`-Helfer) ohne Stellger
   langen Lauf zählt auch jedes weitere Heizlauf-Ende, egal wie kurz (ein kurzer Anlauf davor nicht); das Panel nennt
   jedes, auch wenn der Planer weiterheizt. Braucht das
   Haus innerhalb der Mindestpause wieder Wärme, wird überbrückt und der Kessel taktet weiter (kalte Tage).
+- **Heizkörper-Räume nehmen nach dem langen Lauf Wärme ab** (Option, mit Sensor *Brenner an* und Thermostat-Steuerung):
+  Nach dem langen Lauf eines Blocks ist das Haus voll, der Kessel hält es nur noch in kurzen Läufen. Die
+  Thermostat-Räume nehmen dann bis zu ihrer Obergrenze Wärme ab (in der Komfortzeit oder in den Vorlade-Stunden davor,
+  nie in der Ruhezeit oder bei offenem Fenster) – ihre Ventile bleiben offen, der Kessel läuft länger und startet seltener.
 - **Mindestblock** begrenzt nur, wann ein laufender Block frühestens enden darf; geplant werden Blöcke ab 2 h.
 - **Heizkurve prüfen:** Ein Block heizt nur, wenn der Regler genug Vorlauf verlangt. Mit einer witterungsgeführten
   Kurve liegt der Soll-Vorlauf an milden Tagen oft kaum über der Raumtemperatur – dann zündet der Brenner im Block

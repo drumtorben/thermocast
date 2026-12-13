@@ -634,3 +634,51 @@ async def test_block_ends_with_the_long_burner_run(
     else:
         assert False not in seen and not events and not kept
         assert hass.states.get("input_number.summer_threshold").state == "16.0"
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_soak_radiators_after_the_long_run(
+    hass: HomeAssistant, mock_entry, mock_open_meteo, freezer, enabled: bool
+) -> None:
+    """Option on: once the block had its long burner run, the thermostat rooms are asked to take heat (``soak``) –
+    also while the next run burns; before the long run and with the option off they are not."""
+    from custom_components.thermocast.const import CONF_BURNER_ACTIVE, CONF_SOAK_RADIATORS
+
+    freezer.move_to("2026-12-04 10:00:00+00:00")
+    mock_open_meteo(-5.0)
+    await _setup_states(hass)  # cold: the planner wants heat
+    hass.states.async_set("binary_sensor.burner", "off")
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_entry, options={CONF_BURNER_ACTIVE: "binary_sensor.burner", CONF_SOAK_RADIATORS: enabled}
+    )
+    await _setup_entry(hass, mock_entry)
+    switch = _eid(hass, f"{mock_entry.entry_id}_control_enabled", "switch")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    c = mock_entry.runtime_data
+    assert not c.actuator.forced and c.actuator.commanded
+    orig, soaks = c.zone_actuator.async_apply, []
+
+    async def apply(*args, **kwargs):
+        soaks.append(kwargs.get("soak", False))
+        return await orig(*args, **kwargs)
+
+    c.zone_actuator.async_apply = apply
+
+    async def tick(minutes: int) -> None:
+        freezer.tick(timedelta(minutes=minutes))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    await tick(5)
+    hass.states.async_set("binary_sensor.burner", "on")
+    await tick(15)
+    assert soaks and not any(soaks)  # the long run is not over yet
+    await tick(30)
+    hass.states.async_set("binary_sensor.burner", "off")  # 45 min: the block's long run
+    await tick(15)
+    hass.states.async_set("binary_sensor.burner", "on")  # a short restart: still the holding phase
+    await tick(15)
+    assert soaks[-1] is enabled and soaks[-2] is enabled

@@ -359,3 +359,44 @@ async def test_valve_limit_goes_down_before_quiet_time_and_back_after(hass: Home
     hass.states.async_set(valve, "25")
     assert await run(at(13, 22), hand_back=True) == [25.0, 100.0, 25.0, 100.0]  # control off: valve back to full
     assert act.to_dict()["kid"]["valve_limited"] is False
+
+
+async def test_soak_takes_heat_in_the_holding_phase(hass: HomeAssistant) -> None:
+    """Holding phase: a room without a need (it would stay above its floor) still takes heat up to its upper bound;
+    in quiet time and with an open window nothing changes."""
+    from datetime import datetime
+
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.thermocast.const import CONF_QUIET_FROM, CONF_QUIET_TO
+    from custom_components.thermocast.coordinator import ZoneRuntime
+    from custom_components.thermocast.core.model import OnlineZoneModel, ZoneSpec
+    from custom_components.thermocast.events import EventLog
+    from custom_components.thermocast.zone_actuator import ZoneActuator
+
+    from .conftest import ZONE_DATA
+
+    data = {**ZONE_DATA, CONF_BT_CONTROL: True, CONF_BT_ENTITY: BT, CONF_COMFORT_HIGH: 21.0, CONF_BASE_TEMP: 17.0,
+            CONF_QUIET_FROM: "19:00:00", CONF_QUIET_TO: "07:00:00", "window_entities": ["binary_sensor.win"]}
+    z = ZoneRuntime("kid", "Kind", data, OnlineZoneModel(ZoneSpec()))
+    tz = dt_util.get_time_zone(hass.config.time_zone)
+    noon = datetime(2026, 10, 12, 12, tzinfo=tz)
+    z.charge_need = {dt_util.as_utc(noon): False}  # no need: the block alone holds comfort − band
+    hass.states.async_set(BT, "heat", {"temperature": 20.2})
+    hass.states.async_set("binary_sensor.win", "off")
+    calls = async_mock_service(hass, "climate", "set_temperature")
+    act = ZoneActuator(hass, EventLog())
+    act.load({"kid": {"last_written": 20.2}})  # comfort 20.5 − band 0.3
+    kw = {"block_on": True, "failsafe": False, "enabled": True, "detect_override": False}  # the mock does not apply
+
+    out = await act.async_apply({"kid": z}, {"kid": 20.4}, now=noon, **kw)
+    assert out["kid"]["reason"] == "unchanged" and not out["kid"]["soak"] and calls == []
+    out = await act.async_apply({"kid": z}, {"kid": 20.4}, now=noon, soak=True, **kw)
+    assert calls[-1].data["temperature"] == 21.0 and out["kid"]["soak"]
+    hass.states.async_set("binary_sensor.win", "on")  # aired: hold the base, no soak
+    out = await act.async_apply({"kid": z}, {"kid": 20.4}, now=noon, soak=True, **kw)
+    assert calls[-1].data["temperature"] == 17.0 and not out["kid"]["soak"]
+    hass.states.async_set("binary_sensor.win", "off")
+    evening = datetime(2026, 10, 12, 18, 50, tzinfo=tz)  # quiet time in 10 min: switched off, not soaked
+    out = await act.async_apply({"kid": z}, {"kid": 20.4}, now=evening, soak=True, **kw)
+    assert out["kid"]["reason"] == "off" and not out["kid"]["soak"]

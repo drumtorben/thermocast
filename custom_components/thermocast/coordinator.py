@@ -57,6 +57,7 @@ from .const import (
     CONF_RELEASE_ENTITY,
     CONF_RELEASE_OFF,
     CONF_RELEASE_ON,
+    CONF_SOAK_RADIATORS,
     CONF_STARTS_WEIGHT,
     CONF_SURFACES,
     CONF_TEMP_SENSORS,
@@ -72,6 +73,7 @@ from .const import (
     DEFAULT_MIN_BLOCK_H,
     DEFAULT_PRECHARGE_H,
     DEFAULT_Q_ON,
+    DEFAULT_SOAK_RADIATORS,
     DEFAULT_STARTS_WEIGHT,
     DOMAIN,
     FORECAST_MAX_AGE,
@@ -321,17 +323,22 @@ def zone_quiet(z: ZoneRuntime, when: datetime, lead: timedelta = timedelta(0)) -
     return z.quiet_plan is not None and _in_schedule(local, z.quiet_plan)
 
 
-def zone_charge_target(z: ZoneRuntime, when: datetime) -> float:
+def zone_charge_target(z: ZoneRuntime, when: datetime, soak: bool = False) -> float:
     """How far a block charges the zone: the upper bound in comfort time or when comfort starts within
     ``z.precharge_h`` hours, otherwise the current lower bound (a room nobody uses before next week stays cool).
     In comfort time it charges only if there is comfort CHARGE_MIN_COMFORT_H hours ahead or later – near the end of
     comfort the charge would outlast its use, so it holds comfort − band. Before a short comfort window (e.g. one
     hour at bedtime) it still charges: that charge is what the window needs. A zone that would not fall below its
-    lower bound without heating (``z.charge_need``, set when planning) holds it too."""
+    lower bound without heating (``z.charge_need``, set when planning) holds it too.
+    ``soak``: the block's holding phase (it had its long burner run) – the zone takes heat up to its upper bound in or
+    shortly before comfort time, also without a need and near the end of comfort: an open valve keeps the boiler's
+    runs long instead of cycling into closed circuits."""
 
     def comfort_in(first: int, last: int) -> bool:
         return any(zone_comfort(z, when + timedelta(hours=h)) is not None for h in range(first, last + 1))
 
+    if soak:
+        return zone_high(z, when) if comfort_in(0, z.precharge_h) else zone_floor(z, when)
     if not z.charge_need.get(when.replace(minute=0, second=0, microsecond=0), True):
         return zone_floor(z, when)
     if zone_comfort(z, when) is not None:
@@ -1126,9 +1133,15 @@ class ThermocastCoordinator(DataUpdateCoordinator[ThermocastData]):
             override = "startup"
         elif learning:
             override = "warmstart"
+        # holding phase (option): the block had its long run – thermostat rooms take heat, the boiler runs longer
+        soak = (
+            bool(self.config_entry.options.get(CONF_SOAK_RADIATORS, DEFAULT_SOAK_RADIATORS))
+            and release and not failsafe and not self.actuator.forced
+            and self.burner_runs.charged(self.actuator.last_change)
+        )
         bt = await self.zone_actuator.async_apply(
             self.zones, self.zone_temps(), block_on=release, failsafe=bool(failsafe), enabled=self.control_enabled,
-            now=now, block_end=result["block_end"],
+            now=now, block_end=result["block_end"], soak=soak,
         )
         # a thermostat still missing right after a start (Better Thermostat loads late): look again in a minute
         waiting = any(b.get("reason") == "unavailable" for b in bt.values()) and now - self._started < STARTUP_GRACE

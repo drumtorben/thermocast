@@ -310,3 +310,18 @@ async def test_plan_inputs_follow_the_vacation(hass: HomeAssistant) -> None:
 
 
 CONF_SURFACES_EMPTY = "surfaces"
+
+
+async def test_soak_target_in_the_holding_phase(hass: HomeAssistant) -> None:
+    """Holding phase: the zone takes heat up to its upper bound in (or shortly before) comfort time – also without a
+    need and near the end of comfort; a room without comfort ahead stays at its floor."""
+    z = _z(**{CONF_BT_CONTROL: True, CONF_BT_ENTITY: "climate.bt", CONF_COMFORT_HIGH: 22.5, CONF_BASE_TEMP: 17.0})
+    z.schedule_plan = {"tuesday": [{"from": "08:00:00", "to": "15:00:00"}]}  # 2026-10-06 is a Tuesday
+    hour = _local(hass, 10).replace(minute=0)
+    z.charge_need = {hour: False}  # the zone would not fall below its floor without heat
+    assert zone_charge_target(z, _local(hass, 10)) == 20.2
+    assert zone_charge_target(z, _local(hass, 10), soak=True) == 22.5
+    assert zone_charge_target(z, _local(hass, 13)) == 20.2  # comfort ends in 2 h
+    assert zone_charge_target(z, _local(hass, 13), soak=True) == 22.5
+    assert zone_charge_target(z, _local(hass, 7), soak=True) == 22.5  # comfort starts within precharge_h
+    assert zone_charge_target(z, _local(hass, 16), soak=True) == 17.0  # next comfort a week away

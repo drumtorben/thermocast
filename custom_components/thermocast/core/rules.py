@@ -111,6 +111,11 @@ class BurnerRuns:
             self.done = self.last
         return self.done is not None
 
+    def charged(self, block_since: datetime | None) -> bool:
+        """The block switched on at ``block_since`` has had its long heating run: from here on it only holds the
+        house, whether the burner burns right now or not (None: any long run counts)."""
+        return self.done is not None and (block_since is None or self.done[0] >= block_since)
+
     def ended(self, block_since: datetime | None) -> bool:
         """The burner is off after a long heating run that started in the block switched on at ``block_since``
         (None: the block's start is unknown, e.g. it was already on at a restart – any run counts)."""

@@ -152,6 +152,10 @@ manual changes.
   long run every further heating run end counts too, however short (a short warm-up run before it does not); the
   panel logs each one, also when the planner keeps heating. If the house
   needs heat again within the minimum pause, the block is bridged and the boiler keeps cycling (cold days).
+- **Radiator rooms take heat after the long run** (option, needs the burner sensor and thermostat control): after a
+  block's long run the house is full and the boiler only holds it in short runs. The thermostat rooms then take heat
+  up to their upper bound (in comfort time or within the pre-charge hours before it, never in quiet time or with an
+  open window), so their valves stay open and the boiler runs longer and starts less often.
 - **Minimum block** only limits how early a running block may end; blocks are planned from 2 h.
 - **Check the heating curve:** a block only heats if the controller asks for enough flow temperature. With a
   weather-compensated curve the target flow on mild days is often barely above room temperature – then the burner

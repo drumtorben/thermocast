@@ -112,9 +112,11 @@ class ZoneActuator:
         block_end: datetime | None = None,
         detect_override: bool = True,
         hand_back: bool = False,
+        soak: bool = False,
     ) -> dict[str, dict[str, Any]]:
         """Decide (and, when ``enabled``, write) every BT-controlled zone. Returns per zone
-        ``{"target", "reason", "override_until"}`` for the panel."""
+        ``{"target", "reason", "override_until", "soak"}`` for the panel. ``soak``: the block's holding phase – zones
+        take heat up to their upper bound (``zone_charge_target(soak=True)``); ``"soak"`` marks zones it raised."""
         from .coordinator import zone_base, zone_charge_target, zone_floor, zone_quiet, zone_window_open
 
         out: dict[str, dict[str, Any]] = {}
@@ -152,10 +154,17 @@ class ZoneActuator:
             if s.quiet_open is False and temp is not None and temp < zone_base(z, now) - COLD_MARGIN:
                 s.quiet_open = True  # colder than forecast: open once and stay open
             z.quiet_decided = s.quiet_open
+            high = zone_charge_target(z, now)
+            window = zone_window_open(self.hass, z)
+            # holding phase: take heat up to the upper bound (quiet time and open windows keep their own rules)
+            soaking = soak and block_on and not failsafe and not (quiet_now or quiet_soon or window)
+            if soaking:
+                soak_high = zone_charge_target(z, now, soak=True)
+                soaking, high = soak_high > high, max(high, soak_high)
             inp = BtInput(
-                block_on=block_on, failsafe=failsafe, floor_now=zone_floor(z, now), high=zone_charge_target(z, now),
+                block_on=block_on, failsafe=failsafe, floor_now=zone_floor(z, now), high=high,
                 base=zone_base(z, now), quiet_now=quiet_now, quiet_soon=quiet_soon,
-                temp=temp, window_open=zone_window_open(self.hass, z),
+                temp=temp, window_open=window,
                 # observe mode compares with what the thermostat has – nothing of ours was written
                 last_written=s.last_written if enabled else current, writes_today=s.writes_today,
                 last_off=s.off if enabled else current is None, hand_back=hand_back, quiet_open=s.quiet_open,
@@ -168,7 +177,7 @@ class ZoneActuator:
             elif target is not None:
                 await self._write(zid, z, eid, target, now)
             shown = target if target is not None else (s.last_written if enabled else current)
-            out[zid] = {"target": shown, "reason": reason, "override_until": None}
+            out[zid] = {"target": shown, "reason": reason, "override_until": None, "soak": soaking}
         return out
 
     def _detect_override(
